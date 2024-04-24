@@ -1,0 +1,9 @@
+rules:
+    - rulename: rule7
+      description: nested parent and child tags
+      action: parent
+      parent: parent.id
+      child: child.id
+      tags:
+        - name: parent_feature
+

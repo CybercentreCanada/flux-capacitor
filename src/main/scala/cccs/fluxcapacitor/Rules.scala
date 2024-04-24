@@ -19,4 +19,12 @@ class Rules(conf: RulesConf, tagCache: TagCache) {
       (ruleName -> rule.evaluateRow(row, results))
     })
   }
+
+  override def toString(): String = {
+    ruleEvaluators
+      .map { case (ruleName, rule) =>
+        s"$ruleName conf: $conf"
+      } mkString ("\n")
+  }
+
 }

@@ -33,8 +33,8 @@ def create_spark_session(name, num_machines, cpu_per_machine=15, shuffle_partiti
     .config("spark.executor.cores", cpu_per_machine)
     .config("spark.dynamicAllocation.enabled", False)
     .config("spark.cores.max", cpu_per_machine * num_machines)
-    .config("spark.jars", f"{demo_dir}/flux-capacitor.jar")
-    .config("spark.sql.streaming.stateStore.providerClass", 
+    .config("spark.jars", f"{demo_dir}/flux-capacitor-1.jar")
+    .config("spark.sql.streaming.stateStore.providerClass",
         "org.apache.spark.sql.execution.streaming.state.FluxStateStoreProvider")
     .config("spark.sql.streaming.maxBatchesToRetainInMemory", 1)
     #.config("spark.metrics.conf.*.sink.console.class", "org.apache.spark.metrics.sink.ConsoleSink")
@@ -73,8 +73,8 @@ def persisted_view(name):
     create_view(name).persist()
 
 def drop(tname):
-    get_spark().sql(f"drop table if exists {tname}")  
-    
+    get_spark().sql(f"drop table if exists {tname}")
+
 def read_flux_update_spec():
     demo_dir = os.path.dirname(__file__)
 
@@ -162,7 +162,7 @@ def validate_events(df):
     # we re-apply time travel
     flux_capacitor(df)
     # and re-apply the post-flux conditions
-    #post_df = 
+    #post_df =
     persisted_view("post_flux_eval_condition")
     detection_count = get_spark().sql("""
         select

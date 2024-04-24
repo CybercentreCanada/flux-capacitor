@@ -11,6 +11,7 @@ import org.apache.spark.sql.streaming.GroupState
 import org.apache.spark.sql.streaming.GroupStateTimeout
 import org.apache.spark.sql.streaming.OutputMode.Append
 
+import cccs.fluxcapacitor.Implicits._
 import java.sql.Timestamp
 
 case class FluxCapacitorMapFunction(
@@ -24,7 +25,9 @@ case class FluxCapacitorMapFunction(
     var timestampIndex = orderedRows.iterator.next().fieldIndex("timestamp")
     var startSort = System.currentTimeMillis()
     val sorted = orderedRows.sortWith((r1: Row, r2: Row) =>
-      r2.getTimestamp(timestampIndex).getTime() > r1.getTimestamp(timestampIndex).getTime()
+      r2.getTimestamp(timestampIndex).getTime() > r1
+        .getTimestamp(timestampIndex)
+        .getTime()
     )
     var endSort = System.currentTimeMillis()
     log.debug(
@@ -78,7 +81,7 @@ case class FluxCapacitorMapFunction(
     val sorted = sortInputRows(rows.toSeq)
     val endSort = System.currentTimeMillis()
 
-    //checkSorted(sorted)
+    // checkSorted(sorted)
     val startTagCacheUpdate = System.currentTimeMillis()
     val rulesConf = RulesConf.load(specification)
     val rules = new RulesAdapter(new Rules(rulesConf, fluxState))
@@ -108,22 +111,22 @@ object FluxCapacitor {
       specification: String,
       useFluxStore: Boolean
   ): Dataset[Row] = {
-  
+
     val sparkSession: SparkSession = SparkSession.builder.getOrCreate
     import sparkSession.implicits._
-    
+
     val outputEncoder = Encoders.row(df.schema)
-     
+
     val stateEncoder = Encoders.product[FluxState]
-    val func = new FluxCapacitorMapFunction(tagCapacity, specification, useFluxStore)
-    var groupKeyIndex = df.schema.fieldIndex(groupKey)
+    val func =
+      new FluxCapacitorMapFunction(tagCapacity, specification, useFluxStore)
+    // var groupKeyIndex = df.schema.fieldIndex(groupKey)
     df
-     .groupByKey(row => row.getString(groupKeyIndex))
+      .groupByKey(_.getFieldAs[String](groupKey))
       .flatMapGroupsWithState(
         Append,
         GroupStateTimeout.NoTimeout()
       )(func.processBatch)(stateEncoder, outputEncoder)
-   
   }
-  
+
 }

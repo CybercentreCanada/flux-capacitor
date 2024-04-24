@@ -18,7 +18,18 @@ class ParentTag(tagName: String, ruleConf: RuleConf, tagCache: TagCache)
 
   override def evaluate() = {
     if (log.isTraceEnabled) log.trace("evaluating")
-    pushOrPullFromCache()
+    pushThenCheckCache()
     currentValue()
+  }
+
+  protected def pushThenCheckCache() = {
+    if (currentValue()) {
+      // put "this" tag in the bloom
+      if (log.isTraceEnabled())
+        log.trace("the tag was raised in this row, store tag in bloom")
+      storeInCache()
+    }
+    // check parent for output value
+    this.value = isCached()
   }
 }

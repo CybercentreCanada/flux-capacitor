@@ -2,6 +2,7 @@ package cccs.fluxcapacitor
 
 import org.scalatest.funsuite.AnyFunSuite
 import org.apache.log4j.Logger
+import org.apache.log4j.Level
 
 import org.apache.spark.sql.types.StructType
 import com.google.common.hash.BloomFilter
@@ -18,19 +19,28 @@ import cccs.fluxcapacitor.RulesConf.SigmaMap
 
 import java.lang
 import org.apache.spark.sql.Row
+import org.scalactic.source.Position
+import org.apache.spark.sql.types.StructField
+import org.apache.spark.sql.types.StringType
 
 class BasicTests extends AnyFunSuite with BeforeAndAfter {
 
   val log = Logger.getLogger(this.getClass)
-  val rowSchema: StructType = StructType.fromDDL("""|id string, 
-                                                    |parent_id string, 
-                                                    |sigma map<string, map<string, boolean>>, 
+  log.setLevel(Level.INFO)
+  val rowSchema: StructType = StructType.fromDDL("""|id string,
+                                                    |parent_id string,
+                                                    |sigma map<string, map<string, boolean>>,
                                                     |captured_folder_colname string
                                                     |""".stripMargin)
+  val nestedRowSchema: StructType = StructType.fromDDL("""|child struct<id: string>,
+                                                          |parent struct<id: string>,
+                                                          |sigma map<string, map<string, boolean>>,
+                                                          |captured_folder_colname string
+                                                          |""".stripMargin)
   val capacity = 10000
-  var tagCache : MapTagCache = _
+  var tagCache: MapTagCache = _
 
-  //new MapTagCache
+  // new MapTagCache
   var rules: Rules = _
 
   val rule1 = scala.collection.immutable.Map(
@@ -81,7 +91,7 @@ class BasicTests extends AnyFunSuite with BeforeAndAfter {
     "rule3" -> rule3,
     "rule4" -> rule4,
     "rule5" -> rule5,
-    "rule6" -> rule6,
+    "rule6" -> rule6
   )
 
   def createRow(
@@ -92,6 +102,61 @@ class BasicTests extends AnyFunSuite with BeforeAndAfter {
   ) = {
     var sigmaResults = makeSigmaResults(fqTags)
     var values: Array[Any] = Array(id, parentId, sigmaResults, capturedValue)
+    new GenericRowWithSchema(values, rowSchema)
+  }
+
+  def struct(fields: (String, String)*): Row = {
+    new GenericRowWithSchema(
+      fields.map(_._2).toArray,
+      StructType(fields.map { case (name, _) => StructField(name, StringType) })
+    )
+  }
+
+  def createNestedRow(
+      fqTags: Seq[(String, Boolean)],
+      id: String,
+      parentId: String,
+      capturedValue: String
+  ) = {
+    val sigmaMap = fqTags
+      .map(fqTag => (fqTag._1.split("\\."), fqTag._2))
+      .map(parts => (parts._1(0), (parts._1(1), parts._2)))
+      .groupBy(_._1)
+      .mapValues(groupedItems => groupedItems.map(_._2).toMap)
+    val values: Array[Any] =
+      Array(
+        struct(("id", id)),
+        struct(("id", parentId)),
+        sigmaMap,
+        capturedValue
+      )
+    new GenericRowWithSchema(values, nestedRowSchema)
+  }
+
+  def createSpecificRow(
+      fqTags: Seq[(String, Boolean)],
+      id: String,
+      parentId: String,
+      capturedValue: String
+  ) = {
+
+    val sigmaMap = fqTags
+      .map(fqTag => (fqTag._1.split("\\."), fqTag._2))
+      .map(parts => (parts._1(0), (parts._1(1), parts._2)))
+      .groupBy(_._1)
+      .mapValues(groupedItems => groupedItems.map(_._2).toMap)
+
+    // val sigmaResults = scala.collection.mutable
+    //   .Map[String, scala.collection.immutable.Map[String, Boolean]]()
+
+    // allTagsFalse.keySet.foreach(ruleName => {
+    //   val map1 = allTagsFalse.get(ruleName).get
+    //   val map2 = sigmaMap.get(ruleName).getOrElse(Map.empty)
+    //   val tags = map1 ++ map2
+    //   sigmaResults.put(ruleName, tags)
+    // })
+
+    var values: Array[Any] = Array(id, parentId, sigmaMap, capturedValue)
     new GenericRowWithSchema(values, rowSchema)
   }
 
@@ -128,7 +193,9 @@ class BasicTests extends AnyFunSuite with BeforeAndAfter {
     ret
   }
 
-  def makeSigmaFromFullyQualified(fqTags: Seq[String]) = {
+  def makeSigmaFromFullyQualified(
+      fqTags: Seq[String]
+  ) = {
     // split strings in two
     fqTags
       .map(fqtag => fqtag.split("\\."))
@@ -137,22 +204,59 @@ class BasicTests extends AnyFunSuite with BeforeAndAfter {
       .groupBy(_._1)
       // the values in the map are a list of parts, change it to a list of tag names
       .mapValues(groupedItems => groupedItems.map(_._2))
+
   }
 
+  def makeSigmaValuesFromFullyQualified(fqTags: Seq[(String, Boolean)]) = {
+    // split strings in two
+    fqTags
+      .map(fqTag => (fqTag._1.split("\\."), fqTag._2))
+      .map(parts => (parts._1(0), (parts._1(1), parts._2)))
+      // group by first part, the rule name
+      .groupBy(_._1)
+      // the values in the map are a list of parts, change it to a list of tag names
+      .mapValues(groupedItems => groupedItems.map(_._2).toMap)
+
+  }
   def assertRow(row: Row, fqTags: Seq[String]) = {
     var expectedSigmaResults = makeSigmaFromFullyQualified(fqTags)
     var sigmaResults = getResults(row)
 
     for (ruleName <- expectedSigmaResults.keySet) {
       var expectedResult = expectedSigmaResults.get(ruleName).get
-      var acutalResult = sigmaResults.get(ruleName).get
+      var actualResult = sigmaResults.get(ruleName).get
       expectedResult.foreach(tagName =>
-        assert(acutalResult.get(tagName) == Some(true))
+        assert(actualResult.get(tagName) == Some(true))
       )
-      for (tagName <- acutalResult.keySet) {
-        if (acutalResult.get(tagName) == Some(true)) {
+      for (tagName <- actualResult.keySet) {
+        if (actualResult.get(tagName) == Some(true)) {
           assert(expectedResult.contains(tagName))
         }
+      }
+    }
+  }
+
+  def assertRowValues(row: Row, fqTags: Seq[(String, Boolean)]) = {
+    val expectedSigmaResults = makeSigmaValuesFromFullyQualified(fqTags)
+    val sigmaResults = getResults(row)
+
+    assert(
+      sigmaResults.keySet == expectedSigmaResults.keySet,
+      (sigmaResults.keySet, expectedSigmaResults.keySet)
+    )
+
+    for (ruleName <- sigmaResults.keys) {
+      val expectedResult = expectedSigmaResults.get(ruleName).get
+      val actualResult = sigmaResults.get(ruleName).get
+      val clue = (actualResult, expectedResult)
+
+      expectedResult.foreach { case (tagName, value) =>
+        assertResult(value, clue)(
+          actualResult.get(tagName).getOrElse(false)
+        )
+      }
+      actualResult.foreach { case (tagName, value) =>
+        assertResult(value, clue)(expectedResult.get(tagName).getOrElse(false))
       }
     }
   }
@@ -175,6 +279,28 @@ class BasicTests extends AnyFunSuite with BeforeAndAfter {
     log.debug("tag cache:  " + tagCache)
   }
 
+  def processRowWith[T](
+      create: (Seq[T], String, String, String) => GenericRowWithSchema
+  )(
+      inputRowTags: Seq[T],
+      expectedOutputTags: Seq[String],
+      id: String = "0",
+      parentId: String = "0",
+      capturedValue: String = ""
+  ) {
+    var inputRow = create(inputRowTags, id, parentId, capturedValue)
+    prettyPrintInput(inputRow)
+    val output = new RulesAdapter(rules).evaluateRow(inputRow)
+
+    log.debug("==========================================")
+    prettyPrintInput(inputRow)
+    prettyPrintOutput(output)
+    prettyPrintCache
+    log.debug("==========================================")
+
+    assertRow(output, expectedOutputTags)
+  }
+
   def processRow(
       inputRowTags: Seq[String],
       expectedOutputTags: Seq[String],
@@ -195,11 +321,51 @@ class BasicTests extends AnyFunSuite with BeforeAndAfter {
     assertRow(output, expectedOutputTags)
   }
 
-  def in(items: String*): Seq[String] = {
+  def processNestedRow(
+      inputRowTags: Seq[(String, Boolean)],
+      expectedOutputTags: Seq[(String, Boolean)],
+      id: String = "0",
+      parentId: String = "0",
+      capturedValue: String = ""
+  ) = {
+    var inputRow = createNestedRow(inputRowTags, id, parentId, capturedValue)
+    prettyPrintInput(inputRow)
+    val output = new RulesAdapter(rules).evaluateRow(inputRow)
+
+    log.debug("==========================================")
+    prettyPrintInput(inputRow)
+    prettyPrintOutput(output)
+    prettyPrintCache
+    log.debug("==========================================")
+
+    assertRowValues(output, expectedOutputTags)
+  }
+
+  def processRowValues(
+      inputRowTags: Seq[(String, Boolean)],
+      expectedOutputTags: Seq[(String, Boolean)],
+      id: String = "0",
+      parentId: String = "0",
+      capturedValue: String = ""
+  ) = {
+    var inputRow =
+      createSpecificRow(inputRowTags, id, parentId, capturedValue)
+    val output = new RulesAdapter(rules).evaluateRow(inputRow)
+
+    log.debug("==========================================")
+    prettyPrintInput(inputRow)
+    prettyPrintOutput(output)
+    prettyPrintCache
+    log.debug("==========================================")
+
+    assertRowValues(output, expectedOutputTags)
+  }
+
+  def in[A](items: A*): Seq[A] = {
     items
   }
 
-  def out(items: String*): Seq[String] = {
+  def out[A](items: A*): Seq[A] = {
     items
   }
 
@@ -207,6 +373,7 @@ class BasicTests extends AnyFunSuite with BeforeAndAfter {
     tagCache = new MapTagCache
     val ruleConf = loadYamlSpecification(fileName)
     rules = new Rules(ruleConf, tagCache)
+    log.info(rules.toString)
     rules
   }
 
@@ -225,7 +392,7 @@ class BasicTests extends AnyFunSuite with BeforeAndAfter {
       in("rule5.recon_cmd_d"),
       out("rule5.recon_cmd_d")
     )
-  
+
   }
 
   test("un-ordered set of events by host, with repeats") {
@@ -288,12 +455,12 @@ class BasicTests extends AnyFunSuite with BeforeAndAfter {
       in("rule1.recon_cmd_c"),
       out("rule1.recon_cmd_a", "rule1.recon_cmd_b", "rule1.recon_cmd_c")
     )
-    // none of the temporal tags (a,b,c) are on the input row, 
+    // none of the temporal tags (a,b,c) are on the input row,
     // the flux capacitor skips evaluation of these rows
     processRow(
       in("rule1.recon_cmd_d"),
       out(
-        "rule1.recon_cmd_d"      
+        "rule1.recon_cmd_d"
       )
     )
   }
@@ -322,7 +489,7 @@ class BasicTests extends AnyFunSuite with BeforeAndAfter {
       in("rule1.recon_cmd_b", "rule1.recon_cmd_c"),
       out("rule1.recon_cmd_a", "rule1.recon_cmd_b", "rule1.recon_cmd_c")
     )
-    // none of the temporal tags (a,b,c) are on the input row, 
+    // none of the temporal tags (a,b,c) are on the input row,
     // the flux capacitor skips evaluation of these rows
     processRow(
       in("rule1.recon_cmd_d"),
@@ -346,14 +513,16 @@ class BasicTests extends AnyFunSuite with BeforeAndAfter {
 
     processRow(
       in("rule4.parent_process_feature1"),
-      out("rule4.parent_process_feature1"),
+      out(),
+      // out("rule4.parent_process_feature1"),
       id = "2",
       parentId = "nothing"
     )
     // parent_process_feature1 is a feature we want to remember
     processRow(
       in("rule4.parent_process_feature1"),
-      out("rule4.parent_process_feature1"),
+      out(),
+      // out("rule4.parent_process_feature1"),
       id = "3",
       parentId = "nothing"
     )
@@ -382,7 +551,69 @@ class BasicTests extends AnyFunSuite with BeforeAndAfter {
     )
     // we should not find our ancestor's feature
     processRow(in(), out(), id = "133", parentId = "13")
+  }
 
+  test(
+    "ensure bloom caching is separate from output sigma map"
+  ) {
+    makeRules("rule4.yaml")
+    processRowValues(
+      in(("rule4.parent_process_feature1", false)),
+      out(("rule4.parent_process_feature1", false)),
+      id = "4",
+      parentId = "nothing"
+    )
+    processRowValues(
+      in(("rule4.parent_process_feature1", true)),
+      out(("rule4.parent_process_feature1", false)),
+      id = "5",
+      parentId = "4"
+    )
+    processRowValues(
+      in(("rule4.parent_process_feature1", false)),
+      out(("rule4.parent_process_feature1", true)),
+      id = "6",
+      parentId = "5"
+    )
+    // processRow(
+    //   in(),
+    //   out(),
+    //   id = "1",
+    //   parentId = "nothing"
+    // )
+    // processRow(
+    //   in("rule4.parent_process_feature1"),
+    //   out(),
+    //   id = "2",
+    //   parentId = "1"
+    // )
+    // processRow(
+    //   in(),
+    //   out("rule4.parent_process_feature1"),
+    //   id = "3",
+    //   parentId = "2"
+    // )
+  }
+  test("nested child and parent tags") {
+    makeRules("rule7.yaml")
+    processNestedRow(
+      in(("rule7.parent_feature", false)),
+      out(("rule7.parent_feature", false)),
+      id = "4",
+      parentId = null
+    )
+    processNestedRow(
+      in(("rule7.parent_feature", true)),
+      out(("rule7.parent_feature", false)),
+      id = "5",
+      parentId = "4"
+    )
+    processNestedRow(
+      in(("rule7.parent_feature", false)),
+      out(("rule7.parent_feature", true)),
+      id = "6",
+      parentId = "5"
+    )
   }
 
   test("propagate to all decendents") {
@@ -487,7 +718,7 @@ class BasicTests extends AnyFunSuite with BeforeAndAfter {
     )
     // finally we saw c, it is stored and the output shows all tags were seen in
     // ordered.
-    // none of the temporal tags (a,b,c) are on the input row, 
+    // none of the temporal tags (a,b,c) are on the input row,
     // the flux capacitor skips evaluation of these rows
     processRow(
       in("rule6.recon_cmd_d"),

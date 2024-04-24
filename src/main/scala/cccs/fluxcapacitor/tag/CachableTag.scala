@@ -5,6 +5,7 @@ import com.google.common.hash.BloomFilter
 import org.apache.log4j.Logger
 import org.apache.spark.sql.Row
 import cccs.fluxcapacitor.TagCache
+import cccs.fluxcapacitor.Implicits._
 
 abstract class CachableTag(
     val tagName: String,
@@ -45,12 +46,7 @@ abstract class CachableTag(
     if (colname.isEmpty()) {
       ""
     } else {
-      var i = row.get.fieldIndex(colname)
-      if (row.get.isNullAt(i)) {
-        ""
-      } else {
-        row.get.getString(i)
-      }
+      row.map(_.getFieldAs[String](colname)).getOrElse("")
     }
   }
 
@@ -66,7 +62,7 @@ abstract class CachableTag(
   }
 
   def storeInCache(): Unit = {
-    if(log.isTraceEnabled()) log.trace(s"storing key: $bloomPutKey in bloom")
+    if (log.isTraceEnabled()) log.trace(s"storing key: $bloomPutKey in bloom")
     tagCache.put(bloomPutKey)
   }
 
@@ -85,7 +81,6 @@ abstract class CachableTag(
   protected def mergeCachedWithCurrent() = {
     this.value = currentValue() | isCached()
   }
-
   protected def pushOrPullFromCache() = {
     if (currentValue()) {
       // put "this" tag in the bloom
