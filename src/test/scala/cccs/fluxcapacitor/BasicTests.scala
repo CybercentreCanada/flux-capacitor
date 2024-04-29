@@ -279,28 +279,6 @@ class BasicTests extends AnyFunSuite with BeforeAndAfter {
     log.debug("tag cache:  " + tagCache)
   }
 
-  def processRowWith[T](
-      create: (Seq[T], String, String, String) => GenericRowWithSchema
-  )(
-      inputRowTags: Seq[T],
-      expectedOutputTags: Seq[String],
-      id: String = "0",
-      parentId: String = "0",
-      capturedValue: String = ""
-  ) {
-    var inputRow = create(inputRowTags, id, parentId, capturedValue)
-    prettyPrintInput(inputRow)
-    val output = new RulesAdapter(rules).evaluateRow(inputRow)
-
-    log.debug("==========================================")
-    prettyPrintInput(inputRow)
-    prettyPrintOutput(output)
-    prettyPrintCache
-    log.debug("==========================================")
-
-    assertRow(output, expectedOutputTags)
-  }
-
   def processRow(
       inputRowTags: Seq[String],
       expectedOutputTags: Seq[String],
