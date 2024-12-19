@@ -7,18 +7,17 @@ object Implicits {
     def getFieldAs[T](col: String): T = {
       val parts = col.split('.')
 
-      parts.init
-        .foldLeft(row) {
-          case (row, part) => {
-            val next_row = row.getAs[Row](part)
-            if (next_row == null) {
-              return null.asInstanceOf[T]
-            } else {
-              next_row
+      try {
+        parts.init
+          .foldLeft(row) {
+            case (row, part) => {
+              row.getAs[Row](part)
             }
           }
-        }
-        .getAs[T](parts.last)
+          .getAs[T](parts.last)
+      } catch {
+        case e: NullPointerException => return null.asInstanceOf[T]
+      }
     }
   }
 }
