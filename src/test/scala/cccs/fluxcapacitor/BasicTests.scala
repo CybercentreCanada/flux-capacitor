@@ -1,27 +1,25 @@
 package cccs.fluxcapacitor
 
-import org.scalatest.funsuite.AnyFunSuite
-import org.apache.log4j.Logger
-import org.apache.log4j.Level
-
-import org.apache.spark.sql.types.StructType
+import cccs.fluxcapacitor.RulesConf.SigmaMap
+import com.google.common.base.Charsets
 import com.google.common.hash.BloomFilter
-import org.scalatest.BeforeAndAfter
 import com.google.common.hash.Funnels
+import com.google.common.io.CharStreams
+import org.apache.log4j.Level
+import org.apache.log4j.Logger
+import org.apache.spark.sql.Row
+import org.apache.spark.sql.catalyst.expressions.GenericRowWithSchema
+import org.apache.spark.sql.types.StringType
+import org.apache.spark.sql.types.StructField
+import org.apache.spark.sql.types.StructType
+import org.scalactic.source.Position
+import org.scalatest.BeforeAndAfter
+import org.scalatest.funsuite.AnyFunSuite
+
+import java.io.InputStreamReader
+import java.lang
 import scala.collection.mutable.HashMap
 import scala.collection.mutable.Map
-import org.apache.spark.sql.catalyst.expressions.GenericRowWithSchema
-import java.io.InputStreamReader
-import com.google.common.io.CharStreams
-import com.google.common.base.Charsets
-
-import cccs.fluxcapacitor.RulesConf.SigmaMap
-
-import java.lang
-import org.apache.spark.sql.Row
-import org.scalactic.source.Position
-import org.apache.spark.sql.types.StructField
-import org.apache.spark.sql.types.StringType
 
 class BasicTests extends AnyFunSuite with BeforeAndAfter {
 
@@ -116,21 +114,25 @@ class BasicTests extends AnyFunSuite with BeforeAndAfter {
       fqTags: Seq[(String, Boolean)],
       id: String,
       parentId: String,
-      capturedValue: String
-  ) = {
+      capturedValue: String,
+      null_parent: Boolean = false
+  ): GenericRowWithSchema = {
     val sigmaMap = fqTags
       .map(fqTag => (fqTag._1.split("\\."), fqTag._2))
       .map(parts => (parts._1(0), (parts._1(1), parts._2)))
       .groupBy(_._1)
       .mapValues(groupedItems => groupedItems.map(_._2).toMap)
-    val values: Array[Any] =
+    new GenericRowWithSchema(
       Array(
         struct(("id", id)),
-        struct(("id", parentId)),
+        if (null_parent) { null }
+        else { struct(("id", parentId)) },
         sigmaMap,
         capturedValue
-      )
-    new GenericRowWithSchema(values, nestedRowSchema)
+      ),
+      nestedRowSchema
+    )
+
   }
 
   def createSpecificRow(
@@ -304,9 +306,11 @@ class BasicTests extends AnyFunSuite with BeforeAndAfter {
       expectedOutputTags: Seq[(String, Boolean)],
       id: String = "0",
       parentId: String = "0",
-      capturedValue: String = ""
+      capturedValue: String = "",
+      null_parent: Boolean = false
   ) = {
-    var inputRow = createNestedRow(inputRowTags, id, parentId, capturedValue)
+    val inputRow =
+      createNestedRow(inputRowTags, id, parentId, capturedValue, null_parent)
     prettyPrintInput(inputRow)
     val output = new RulesAdapter(rules).evaluateRow(inputRow)
 
@@ -317,6 +321,7 @@ class BasicTests extends AnyFunSuite with BeforeAndAfter {
     log.debug("==========================================")
 
     assertRowValues(output, expectedOutputTags)
+
   }
 
   def processRowValues(
@@ -574,6 +579,13 @@ class BasicTests extends AnyFunSuite with BeforeAndAfter {
   }
   test("nested child and parent tags") {
     makeRules("rule7.yaml")
+    processNestedRow(
+      in(("rule7.parent_feature", false)),
+      out(("rule7.parent_feature", false)),
+      id = "4",
+      parentId = null,
+      null_parent = true
+    )
     processNestedRow(
       in(("rule7.parent_feature", false)),
       out(("rule7.parent_feature", false)),
