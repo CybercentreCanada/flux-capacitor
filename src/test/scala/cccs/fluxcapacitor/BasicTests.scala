@@ -606,6 +606,22 @@ class BasicTests extends AnyFunSuite with BeforeAndAfter {
     )
   }
 
+  test("only store in cache if bloomPutKey is not null") {
+    makeRules("rule7.yaml")
+    processNestedRow(
+      in(("rule7.parent_feature", true)),
+      out(("rule7.parent_feature", false)),
+      id = null,
+      parentId = "1"
+    )
+    processNestedRow(
+      in(("rule7.parent_feature", true)),
+      out(("rule7.parent_feature", false)),
+      id = "3",
+      parentId = null
+    )
+  }
+
   test("propagate to all decendents") {
     makeRules("rule3.yaml")
     processRow(

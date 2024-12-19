@@ -1,11 +1,11 @@
 package cccs.fluxcapacitor.tag
 
+import cccs.fluxcapacitor.Implicits._
 import cccs.fluxcapacitor.RuleConf
+import cccs.fluxcapacitor.TagCache
 import com.google.common.hash.BloomFilter
 import org.apache.log4j.Logger
 import org.apache.spark.sql.Row
-import cccs.fluxcapacitor.TagCache
-import cccs.fluxcapacitor.Implicits._
 
 abstract class CachableTag(
     val tagName: String,
@@ -44,9 +44,9 @@ abstract class CachableTag(
 
   private def getColumnValue(colname: String): String = {
     if (colname.isEmpty()) {
-      ""
+      null
     } else {
-      row.map(_.getFieldAs[String](colname)).getOrElse("")
+      row.map(_.getFieldAs[String](colname)).getOrElse(null)
     }
   }
 
@@ -57,13 +57,18 @@ abstract class CachableTag(
       var suffix = getColumnValue(colname)
       if (log.isTraceEnabled)
         log.trace(s"suffix [$suffix] retrieved for column [$colname]")
-      baseBloomKey + "." + suffix
+
+      Option(suffix).map(s => baseBloomKey + "." + s).getOrElse(null)
     }
   }
 
   def storeInCache(): Unit = {
-    if (log.isTraceEnabled()) log.trace(s"storing key: $bloomPutKey in bloom")
-    tagCache.put(bloomPutKey)
+    Option(bloomPutKey).map(key => {
+      if (log.isTraceEnabled())
+        log.trace(s"storing key: $key in bloom")
+      tagCache.put(key)
+
+    })
   }
 
   def isCached(): Boolean = tagCache.get(bloomGetKey)
