@@ -44,9 +44,9 @@ abstract class CachableTag(
 
   private def getColumnValue(colname: String): String = {
     if (colname.isEmpty()) {
-      null
+      ""
     } else {
-      row.map(_.getFieldAs[String](colname)).getOrElse(null)
+      row.flatMap(r => Option(r.getFieldAs[String](colname))).getOrElse("")
     }
   }
 
@@ -57,18 +57,22 @@ abstract class CachableTag(
       var suffix = getColumnValue(colname)
       if (log.isTraceEnabled)
         log.trace(s"suffix [$suffix] retrieved for column [$colname]")
-
-      Option(suffix).map(s => baseBloomKey + "." + s).getOrElse(null)
+      if (suffix.isEmpty()) {
+        ""
+      } else {
+        baseBloomKey + "." + suffix
+      }
     }
   }
 
   def storeInCache(): Unit = {
-    Option(bloomPutKey).map(key => {
+    if (!bloomPutKey.isEmpty()) {
       if (log.isTraceEnabled())
-        log.trace(s"storing key: $key in bloom")
-      tagCache.put(key)
+        log.trace(s"storing key: $bloomPutKey in bloom")
+      tagCache.put(bloomPutKey)
 
-    })
+    }
+
   }
 
   def isCached(): Boolean = tagCache.get(bloomGetKey)
